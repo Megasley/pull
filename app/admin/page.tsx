@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import type { FunnelMetrics, LessonDropOff } from "@/lib/admin/analytics";
 import { limitConcurrency } from "@/lib/async/limit-concurrency";
 import { withTimeoutResult } from "@/lib/async/with-timeout";
+import { countFailedSyncs } from "@/lib/events/repository";
 import { loadAdminLiveOps, type LiveLoad } from "@/lib/admin/live-ops";
 import {
   getAdminMetricsSnapshot,
@@ -125,7 +126,7 @@ export default async function AdminOverviewPage({
   // slice of loadAdminLiveOps, via settleLive). Bound it here so a hung
   // connection degrades this section instead of silently riding the whole
   // request up to maxDuration with no error and no console output.
-  const [live, snapshotResult, firstContributionFunnelResult] = await Promise.all([
+  const [live, snapshotResult, firstContributionFunnelResult, eventSyncResult] = await Promise.all([
     loadAdminLiveOps(),
     withTimeoutResult(getAdminMetricsSnapshot(), ADMIN_QUERY_BUDGET_MS, "admin.snapshot"),
     withTimeoutResult(
@@ -133,6 +134,7 @@ export default async function AdminOverviewPage({
       ADMIN_QUERY_BUDGET_MS,
       "admin.firstContributionFunnel",
     ),
+    withTimeoutResult(countFailedSyncs(), ADMIN_QUERY_BUDGET_MS, "admin.eventZohoSync"),
   ]);
   const snapshot: AdminMetricsSnapshotView = snapshotResult.ok
     ? snapshotResult.value
@@ -255,6 +257,14 @@ export default async function AdminOverviewPage({
       href: "/review?status=stuck",
     });
   }
+  if (eventSyncResult.ok && eventSyncResult.value > 0) {
+    attentionItems.push({
+      tone: "warning",
+      label: `${eventSyncResult.value} event registration${eventSyncResult.value === 1 ? "" : "s"} not in Zoho`,
+      detail: "Zoho sync failed. Registrations are saved; retry from the event page.",
+      href: "/admin/events",
+    });
+  }
   if (live.cronHealth.status === "ok" && live.cronHealth.data.errorCount > 0) {
     attentionItems.push({
       tone: "warning",
@@ -312,6 +322,9 @@ export default async function AdminOverviewPage({
             </Button>
             <Button asChild variant="outline">
               <Link href="/admin/issues">./issues</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/admin/events">./events</Link>
             </Button>
             <Button asChild>
               <Link href="/review">./review</Link>

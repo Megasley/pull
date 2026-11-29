@@ -130,6 +130,7 @@ export const primaryNav = [
     title: "Ecosystem",
     items: [
       { title: "Partners", href: "/ecosystem/partners" },
+      { title: "Events", href: "/events" },
       {
         title: "Get Funded",
         href: "https://bitcoindevs.xyz/get-funded",

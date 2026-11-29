@@ -1,6 +1,7 @@
 import { relations } from "drizzle-orm";
 
 import { comments } from "./comments";
+import { eventRegistrations, eventSessions, events } from "./events";
 import {
   githubCommits,
   githubConnections,
@@ -404,5 +405,32 @@ export const orgOpportunitiesRelations = relations(orgOpportunities, ({ one }) =
   organization: one(organizations, {
     fields: [orgOpportunities.organizationId],
     references: [organizations.id],
+  }),
+}));
+
+export const eventsRelations = relations(events, ({ many, one }) => ({
+  registrations: many(eventRegistrations),
+  sessions: many(eventSessions),
+  createdBy: one(users, {
+    fields: [events.createdByUserId],
+    references: [users.id],
+  }),
+}));
+
+export const eventRegistrationsRelations = relations(eventRegistrations, ({ one }) => ({
+  event: one(events, {
+    fields: [eventRegistrations.eventId],
+    references: [events.id],
+  }),
+  user: one(users, {
+    fields: [eventRegistrations.userId],
+    references: [users.id],
+  }),
+}));
+
+export const eventSessionsRelations = relations(eventSessions, ({ one }) => ({
+  event: one(events, {
+    fields: [eventSessions.eventId],
+    references: [events.id],
   }),
 }));

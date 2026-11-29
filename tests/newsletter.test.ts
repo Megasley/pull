@@ -231,3 +231,48 @@ describe("subscribeToNewsletterAction", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("bulkAddToZohoList", () => {
+  it("posts email ids to addlistsubscribersinbulk", async () => {
+    const { bulkAddToZohoList } = await import("@/lib/zoho-campaigns/client");
+    mockZoho(json({ status: "success", code: "0" }));
+    await bulkAddToZohoList("events-list", ["ada@example.com"]);
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(String(url)).toBe(
+      "https://campaigns.zoho.com/api/v1.1/addlistsubscribersinbulk",
+    );
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get("listkey")).toBe("events-list");
+    expect(body.get("emailids")).toBe("ada@example.com");
+  });
+
+  it("refuses more than 10 emails and surfaces Zoho errors", async () => {
+    const { bulkAddToZohoList } = await import("@/lib/zoho-campaigns/client");
+    await expect(
+      bulkAddToZohoList(
+        "events-list",
+        Array.from({ length: 11 }, (_, i) => `a${i}@example.com`),
+      ),
+    ).rejects.toThrow(/at most 10/);
+    mockZoho(
+      json({ status: "error", code: "2302", message: "Contact limit reached." }),
+    );
+    await expect(bulkAddToZohoList("events-list", ["a@example.com"])).rejects.toThrow(
+      "Contact limit reached.",
+    );
+  });
+
+  it("finds an email on a list by status, case-insensitively", async () => {
+    const { isEmailOnZohoList } = await import("@/lib/zoho-campaigns/client");
+    mockZoho(
+      json({
+        status: "success",
+        list_of_details: [{ contact_email: "Ada@Example.com" }],
+      }),
+    );
+    await expect(
+      isEmailOnZohoList("events-list", "ada@example.com", "active"),
+    ).resolves.toBe(true);
+    expect(String(fetchMock.mock.calls[1][0])).toContain("status=active");
+  });
+});

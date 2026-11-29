@@ -10,8 +10,9 @@ import {
 
 /** Scopes the Self Client grant code must include (see scripts/zoho-campaigns-setup.ts). */
 export const ZOHO_CAMPAIGNS_SCOPES = [
-  "ZohoCampaigns.contact.UPDATE", // listsubscribe
-  "ZohoCampaigns.contact.READ", // getmailinglists (setup only)
+  "ZohoCampaigns.contact.UPDATE", // listsubscribe (newsletter)
+  "ZohoCampaigns.contact.READ", // getmailinglists, getlistsubscribers (setup/checks)
+  "ZohoCampaigns.contact.CREATE", // addlistsubscribersinbulk (events list)
 ] as const;
 
 // Zoho answers a token without the right Campaigns scope with its HTML
@@ -31,12 +32,17 @@ async function readJson<T>(response: Response): Promise<T> {
   }
 }
 
-type CachedToken = { accessToken: string; expiresAt: number };
+type CachedToken = { accessToken: string; expiresAt: number; scopes: string[] };
 
 // Module-scope cache: Fluid Compute reuses instances across requests, so this
 // avoids a token refresh round-trip on every signup. Falls back to a fresh
 // refresh whenever it's missing or within 60s of expiry.
 let cachedToken: CachedToken | null = null;
+
+/** Scopes granted to the configured refresh token (setup checks). */
+export async function getZohoTokenScopes(): Promise<string[]> {
+  return (await getAccessToken()).scopes;
+}
 
 /** Test hook: forget the cached access token. */
 export function resetZohoTokenCache(): void {
@@ -70,6 +76,7 @@ async function getAccessToken(): Promise<CachedToken> {
   const payload = await readJson<{
     access_token?: string;
     expires_in?: number;
+    scope?: string;
     error?: string;
   }>(response);
 
@@ -82,23 +89,31 @@ async function getAccessToken(): Promise<CachedToken> {
   cachedToken = {
     accessToken: payload.access_token,
     expiresAt: Date.now() + ((payload.expires_in ?? 3600) - 60) * 1000,
+    scopes: (payload.scope ?? "").split(/[\s,]+/).filter(Boolean),
   };
   return cachedToken;
 }
 
-/**
- * Subscribes an email to the configured Zoho Campaigns list. Lists with a
- * signup form enabled send a confirmation email first (double opt-in).
- */
-export async function subscribeToZohoCampaignsList(
-  email: string,
-  { source = "pullos.dev", firstName }: { source?: string; firstName?: string } = {},
-): Promise<void> {
-  if (!isZohoCampaignsConfigured()) {
-    throw new Error("Zoho Campaigns is not configured.");
-  }
-  const listKey = getZohoCampaignsListKey()!;
+export type ZohoContact = {
+  email: string;
+  firstName?: string;
+  lastName?: string;
+  /** Extra Zoho contact fields by their display name (must exist in Zoho). */
+  fields?: Record<string, string>;
+};
 
+/**
+ * Adds or updates a contact on a Zoho Campaigns list (listsubscribe). Zoho
+ * keeps one contact per email, so this never creates a duplicate. Lists with
+ * a signup form send a confirmation email first (double opt-in); lists
+ * without one add the contact silently. Zoho keeps anyone who unsubscribed
+ * on its Do Not Mail list until they confirm again themselves.
+ */
+export async function addContactToZohoList(
+  listKey: string,
+  contact: ZohoContact,
+  source: string,
+): Promise<void> {
   const { accessToken } = await getAccessToken();
 
   const response = await fetch(
@@ -115,8 +130,10 @@ export async function subscribeToZohoCampaignsList(
         // Field names match Zoho's default contact fields; First Name feeds
         // the $[FNAME]$ merge tag in emails.
         contactinfo: JSON.stringify({
-          "Contact Email": email,
-          ...(firstName ? { "First Name": firstName } : {}),
+          "Contact Email": contact.email,
+          ...(contact.firstName ? { "First Name": contact.firstName } : {}),
+          ...(contact.lastName ? { "Last Name": contact.lastName } : {}),
+          ...contact.fields,
         }),
         source,
       }),
@@ -136,6 +153,109 @@ export async function subscribeToZohoCampaignsList(
         `Zoho Campaigns subscribe failed (HTTP ${response.status}${payload.code ? `, code ${payload.code}` : ""}).`,
     );
   }
+}
+
+/**
+ * Adds up to 10 emails to a list with Zoho's bulk-add call. Unlike
+ * listsubscribe it's meant for contacts you already have consent for, so it
+ * shouldn't trigger the double opt-in email — verify on your account with
+ * `npm run newsletter:zoho -- events-test <your-email>`. It takes email
+ * addresses only: no names, source or custom fields.
+ */
+export async function bulkAddToZohoList(
+  listKey: string,
+  emails: string[],
+): Promise<void> {
+  if (emails.length === 0) return;
+  if (emails.length > 10)
+    throw new Error("Zoho bulk add takes at most 10 emails per call.");
+  const { accessToken } = await getAccessToken();
+
+  const response = await fetch(
+    `${getZohoCampaignsApiDomain()}/api/v1.1/addlistsubscribersinbulk`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Zoho-oauthtoken ${accessToken}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({
+        resfmt: "JSON",
+        listkey: listKey,
+        emailids: emails.join(","),
+      }),
+      cache: "no-store",
+    },
+  );
+
+  const payload = await readJson<{ status?: string; message?: string; code?: string }>(
+    response,
+  );
+  if (!response.ok || payload.status !== "success") {
+    if (response.status === 401) cachedToken = null;
+    throw new Error(
+      payload.message ||
+        `Zoho bulk add failed (HTTP ${response.status}${payload.code ? `, code ${payload.code}` : ""}).`,
+    );
+  }
+}
+
+export type ZohoListContactStatus = "active" | "recent" | "unsub" | "bounce";
+
+/**
+ * Whether an email is on a list with the given status. Zoho has no lookup by
+ * email, so this pages through the list (setup/diagnostics only).
+ */
+export async function isEmailOnZohoList(
+  listKey: string,
+  email: string,
+  status: ZohoListContactStatus,
+): Promise<boolean> {
+  const { accessToken } = await getAccessToken();
+  const target = email.toLowerCase();
+  for (let from = 1; from <= 5000; from += 200) {
+    const params = new URLSearchParams({
+      resfmt: "JSON",
+      listkey: listKey,
+      status,
+      sort: "desc",
+      fromindex: String(from),
+      range: "200",
+    });
+    const response = await fetch(
+      `${getZohoCampaignsApiDomain()}/api/v1.1/getlistsubscribers?${params}`,
+      {
+        headers: { Authorization: `Zoho-oauthtoken ${accessToken}` },
+        cache: "no-store",
+      },
+    );
+    const payload = await readJson<{
+      status?: string;
+      message?: string;
+      list_of_details?: { contact_email?: string }[];
+    }>(response);
+    if (!response.ok || payload.status !== "success") {
+      throw new Error(
+        payload.message || `Zoho list lookup failed (HTTP ${response.status}).`,
+      );
+    }
+    const page = payload.list_of_details ?? [];
+    if (page.some((contact) => contact.contact_email?.toLowerCase() === target))
+      return true;
+    if (page.length < 200) return false;
+  }
+  return false;
+}
+
+/** Subscribes an email to the newsletter list (ZOHO_CAMPAIGNS_LIST_KEY). */
+export async function subscribeToZohoCampaignsList(
+  email: string,
+  { source = "pullos.dev", firstName }: { source?: string; firstName?: string } = {},
+): Promise<void> {
+  if (!isZohoCampaignsConfigured()) {
+    throw new Error("Zoho Campaigns is not configured.");
+  }
+  await addContactToZohoList(getZohoCampaignsListKey()!, { email, firstName }, source);
 }
 
 export type ZohoMailingList = { listkey: string; listname: string };

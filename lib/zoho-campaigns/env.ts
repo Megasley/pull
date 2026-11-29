@@ -30,8 +30,22 @@ export function getZohoCampaignsListKey(): string | null {
 export function isZohoCampaignsConfigured(): boolean {
   return Boolean(
     getZohoClientId() &&
-      getZohoClientSecret() &&
-      getZohoRefreshToken() &&
-      getZohoCampaignsListKey(),
+    getZohoClientSecret() &&
+    getZohoRefreshToken() &&
+    getZohoCampaignsListKey(),
+  );
+}
+
+/** List that event registrants join for event administration (no signup form). */
+export function getZohoCampaignsEventsListKey(): string | null {
+  return process.env.ZOHO_CAMPAIGNS_EVENTS_LIST_KEY?.trim() || null;
+}
+
+export function isZohoEventsSyncConfigured(): boolean {
+  return Boolean(
+    getZohoClientId() &&
+    getZohoClientSecret() &&
+    getZohoRefreshToken() &&
+    getZohoCampaignsEventsListKey(),
   );
 }

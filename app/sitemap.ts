@@ -2,12 +2,13 @@ import type { MetadataRoute } from "next";
 
 import { getAllLessonSlugs } from "@/lib/content";
 import { listDeveloperToolSlugs } from "@/lib/developer-tools";
+import { listPublicEvents } from "@/lib/events/repository";
 import { availableRoadmaps } from "@/lib/landing-data";
 import { getAllProjects } from "@/lib/projects/catalog";
 import { siteConfig } from "@/lib/site-config";
 import { getSiteUrl } from "@/lib/supabase/env";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = getSiteUrl() || siteConfig.url;
   const lastModified = new Date();
 
@@ -22,6 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/support",
     "/builders",
     "/developer-tools",
+    "/events",
   ].map((path) => ({
     url: `${base}${path}`,
     lastModified,
@@ -37,6 +39,20 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.65,
     }),
   );
+
+  // DB-backed; a database hiccup drops these entries rather than the sitemap.
+  const eventRoutes: MetadataRoute.Sitemap = await listPublicEvents()
+    .then((events) =>
+      events
+        .filter((event) => event.status === "published")
+        .map((event) => ({
+          url: `${base}/events/${event.slug}`,
+          lastModified: new Date(event.updatedAt),
+          changeFrequency: "weekly" as const,
+          priority: 0.6,
+        })),
+    )
+    .catch(() => []);
 
   const roadmapRoutes: MetadataRoute.Sitemap = availableRoadmaps.map((roadmap) => ({
     url: `${base}/roadmaps/${roadmap.slug}`,
@@ -64,6 +80,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     ...staticRoutes,
     ...developerToolRoutes,
+    ...eventRoutes,
     ...roadmapRoutes,
     ...lessonRoutes,
     ...projectRoutes,

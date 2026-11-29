@@ -9,7 +9,10 @@ export type AdminAuditAction =
   | "suspend"
   | "ban"
   | "restore"
-  | "delete_user";
+  | "delete_user"
+  | "event_create"
+  | "event_update"
+  | "event_zoho_retry";
 
 export type AdminAuditEntry = {
   id: string;
