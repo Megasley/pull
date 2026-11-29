@@ -13,6 +13,7 @@ export type SendEmailInput = {
   react: ReactElement;
   /** Overrides the default support inbox reply-to when set. */
   replyTo?: string;
+  attachments?: { filename: string; content: string | Buffer; contentType?: string }[];
 };
 
 export type SendEmailResult =
@@ -36,6 +37,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       to: input.to,
       subject: input.subject,
       react: input.react,
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     });
 
     if (error) {
