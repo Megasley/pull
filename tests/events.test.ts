@@ -45,7 +45,7 @@ import {
 } from "@/lib/events/sessions";
 import { syncRegistrationToZoho } from "@/lib/events/sync";
 import { utcIsoToZonedLocal, zonedLocalToUtcIso } from "@/lib/events/timezone";
-import { parseInline, parseRichText } from "@/lib/events/rich-text";
+import { extractSpeakers, parseInline, parseRichText } from "@/lib/events/rich-text";
 import { parseEventForm } from "@/lib/events/validate";
 
 const ZOHO_ENV = {
@@ -742,7 +742,11 @@ describe("event description formatting", () => {
         type: "paragraph",
         children: [
           { type: "text", text: "Join " },
-          { type: "link", text: "Lightning Labs", href: "https://lightning.engineering" },
+          {
+            type: "link",
+            text: "Lightning Labs",
+            href: "https://lightning.engineering",
+          },
           { type: "text", text: " now." },
         ],
       },
@@ -750,7 +754,10 @@ describe("event description formatting", () => {
       {
         type: "list",
         items: [
-          [{ type: "bold", children: [{ type: "text", text: "New" }] }, { type: "text", text: " devs" }],
+          [
+            { type: "bold", children: [{ type: "text", text: "New" }] },
+            { type: "text", text: " devs" },
+          ],
           [{ type: "text", text: "Builders" }],
         ],
       },
@@ -761,5 +768,30 @@ describe("event description formatting", () => {
     expect(parseInline("[x](javascript:alert(1)) <b>hi</b> [y](http://a.b)")).toEqual([
       { type: "text", text: "[x](javascript:alert(1)) <b>hi</b> [y](http://a.b)" },
     ]);
+  });
+});
+
+describe("event speakers", () => {
+  it("extracts speaker blocks and leaves the rest of the description", () => {
+    const { speakers, body } = extractSpeakers(
+      "Intro.\n\n::: speaker\nname: Hannah\nhandle: @hmichellerose\nrole: Developer Outreach Lead at Lightning Labs\nphoto: /events/speakers/hannah.jpg\nbio: Joins us.\n:::\n\nOutro.",
+    );
+    expect(speakers).toEqual([
+      {
+        name: "Hannah",
+        handle: "hmichellerose",
+        role: "Developer Outreach Lead at Lightning Labs",
+        photo: "/events/speakers/hannah.jpg",
+        bio: "Joins us.",
+      },
+    ]);
+    expect(body).toBe("Intro.\n\nOutro.");
+  });
+
+  it("drops unsafe photos and handles", () => {
+    const { speakers } = extractSpeakers(
+      "::: speaker\nname: X\nhandle: bad/handle\nphoto: https://evil.example/x.jpg\n:::",
+    );
+    expect(speakers[0]).toMatchObject({ handle: null, photo: null });
   });
 });

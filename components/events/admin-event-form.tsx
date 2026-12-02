@@ -150,7 +150,7 @@ export function AdminEventForm({
         <Field
           id="description"
           label="Description"
-          hint="Blank line between paragraphs. Supports ## Heading, - bullets, **bold** and [text](https://link)."
+          hint="Blank line between paragraphs. Supports ## Heading, - bullets, **bold** and [text](https://link). Add a guest speaker with a ::: speaker block (name, handle, role, photo, bio lines, then :::)."
           className="sm:col-span-2"
         >
           <textarea
