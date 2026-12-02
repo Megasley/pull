@@ -6,6 +6,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { EventAvailabilityBadge } from "@/components/events/event-card";
 import { EventDescription } from "@/components/events/event-description";
 import { EventRegistrationForm } from "@/components/events/event-registration-form";
+import { EventSpeakers } from "@/components/events/event-speakers";
 import { SiteContainer } from "@/components/layout/site-container";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import {
   formatEventDateTime,
 } from "@/lib/events/format";
 import { getPublicEventBySlug } from "@/lib/events/repository";
+import { extractSpeakers } from "@/lib/events/rich-text";
 import { formatSessionTimeRange, groupSessionsByDay } from "@/lib/events/sessions";
 import { siteConfig } from "@/lib/site-config";
 import { getSiteUrl } from "@/lib/supabase/env";
@@ -68,6 +70,8 @@ export default async function EventPage({ params }: EventPageProps) {
     event.status === "cancelled" ||
     new Date() >= new Date(event.endsAt ?? event.startsAt);
   const days = groupSessionsByDay(event.sessions, event.timezone);
+  // Guest speakers live in the description as `::: speaker` blocks.
+  const { speakers, body: about } = extractSpeakers(event.description);
   const facts = [
     multi
       ? {
@@ -244,7 +248,9 @@ export default async function EventPage({ params }: EventPageProps) {
               </section>
             ) : null}
 
-            {event.description ? (
+            <EventSpeakers speakers={speakers} />
+
+            {about ? (
               <section aria-labelledby="about-event-heading" className="space-y-4">
                 <h2
                   id="about-event-heading"
@@ -253,7 +259,7 @@ export default async function EventPage({ params }: EventPageProps) {
                   <span aria-hidden className="size-3 border border-ink bg-signal" />
                   About this event
                 </h2>
-                <EventDescription source={event.description} />
+                <EventDescription source={about} />
               </section>
             ) : null}
           </div>
